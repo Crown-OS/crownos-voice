@@ -23,8 +23,14 @@ done
 # shellcheck disable=SC2086
 tar --extract --gzip --no-same-owner --file "$workdir/model.tar.gz" --directory "$workdir" $members
 
-install -d -m 0755 "$DESTINATION"
+# The model directory appears complete or not at all, so a stopped download starts again.
+install -d -m 0755 "$MODELS_ROOT"
+staging="$(mktemp -d "$MODELS_ROOT/.deepfilternet3.XXXXXX")"
+trap 'rm -rf "$workdir" "$staging"' EXIT INT TERM
 for file in $MODEL_FILES; do
-    install -m 0644 "$workdir/$ARCHIVE_DIR/$file" "$DESTINATION/$file"
+    install -m 0644 "$workdir/$ARCHIVE_DIR/$file" "$staging/$file"
 done
+chmod 0755 "$staging"
+rm -rf "$DESTINATION"
+mv "$staging" "$DESTINATION"
 echo "DeepFilterNet3 installed in $DESTINATION"

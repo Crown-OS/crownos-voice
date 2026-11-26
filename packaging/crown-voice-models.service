@@ -1,0 +1,15 @@
+# Downloads DeepFilterNet3 for the ONNX backend while crown-voiced runs on the
+# CPU backend. The condition stops the download when the model is there.
+[Unit]
+Description=Download the DeepFilterNet3 model of the CrownOS voice service
+Documentation=https://github.com/Crown-OS/crownos-voice
+ConditionPathExists=!%C/crownos/voice/models/deepfilternet3
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/crownos/voice/fetch-models %C/crownos/voice/models
+Restart=on-failure
+RestartSec=5min
+Nice=19
+IOSchedulingClass=idle

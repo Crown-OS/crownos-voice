@@ -4,8 +4,12 @@
 # sibling path dependencies (../crownos-ipc, ../crownos-config, ../vendor) checked
 # out next to the repository, as .github/workflows/package.yml does.
 #
-# The DeepFilterNet3 archive is pinned to the same URL and checksum as
-# fetch-models.sh; prepare() fails if the two drift apart.
+# The packages enable no unit. The CrownOS installer runs
+# `systemctl --global enable crown-voiced.service` when the user picks the
+# Minimal AI level, which also enables crown-voiced.socket (Also=).
+#
+# No model is in a package. crownos-voice-onnx starts crown-voice-models.service
+# with crown-voiced, which downloads DeepFilterNet3 into the user's cache.
 
 pkgbase=crownos-voice
 pkgname=(crownos-voice crownos-voice-onnx)
@@ -18,17 +22,9 @@ license=('MIT OR Apache-2.0')
 makedepends=(cargo clang pipewire)
 options=(!lto !debug)
 
-_deepfilternet_version=0.5.6
-_deepfilternet_sha256=c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616
-source=("deepfilternet3-onnx-$_deepfilternet_version.tar.gz::https://github.com/Rikorose/DeepFilterNet/raw/v$_deepfilternet_version/models/DeepFilterNet3_onnx.tar.gz")
-sha256sums=("$_deepfilternet_sha256")
-
 _workspace="$startdir/.."
-_model_files=(enc.onnx erb_dec.onnx df_dec.onnx config.ini)
 
 prepare() {
-  grep -q "$_deepfilternet_sha256" "$startdir/fetch-models.sh" ||
-    { echo "fetch-models.sh pins a different DeepFilterNet3 archive" >&2; return 1; }
   cd "$_workspace"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
@@ -50,20 +46,19 @@ package_crownos-voice() {
   install -Dm755 "$srcdir/target/release/libvoice_cpu.so" -t "$pkgdir/usr/lib/crownos/voice/backends"
   install -Dm644 "$startdir/crown-voiced.socket" "$startdir/crown-voiced.service" \
     -t "$pkgdir/usr/lib/systemd/user"
-  install -Dm644 "$startdir/90-crown-voiced.preset" -t "$pkgdir/usr/lib/systemd/user-preset"
   install -Dm644 "$_workspace"/LICENSE-{MIT,APACHE} -t "$pkgdir/usr/share/licenses/$pkgname"
 }
 
 package_crownos-voice-onnx() {
-  pkgdesc="ONNX Runtime backend and DeepFilterNet3 models for the CrownOS voice enhancement service"
-  depends=("crownos-voice=$pkgver-$pkgrel" onnxruntime-crownos glibc gcc-libs)
-  optdepends=('onnxruntime-crownos-cuda: NVIDIA CUDA acceleration'
-              'onnxruntime-crownos-migraphx: AMD MIGraphX acceleration'
-              'onnxruntime-crownos-openvino: Intel OpenVINO acceleration'
-              'onnxruntime-crownos-vitisai: AMD Vitis AI NPU acceleration')
+  pkgdesc="ONNX Runtime backend for the CrownOS voice enhancement service, with the DeepFilterNet3 download"
+  depends=("crownos-voice=$pkgver-$pkgrel" onnxruntime glibc gcc-libs curl)
+  optdepends=('onnxruntime-cuda: NVIDIA CUDA acceleration (in place of onnxruntime-cpu)'
+              'onnxruntime-rocm: AMD ROCm builds of ONNX Runtime (in place of onnxruntime-cpu)')
 
   install -Dm755 "$srcdir/target/release/libvoice_onnx.so" -t "$pkgdir/usr/lib/crownos/voice/backends"
-  install -Dm644 "${_model_files[@]/#/$srcdir/tmp/export/}" \
-    -t "$pkgdir/usr/share/crownos/voice/models/deepfilternet3"
+  install -Dm755 "$startdir/fetch-models.sh" "$pkgdir/usr/lib/crownos/voice/fetch-models"
+  install -Dm644 "$startdir/crown-voice-models.service" -t "$pkgdir/usr/lib/systemd/user"
+  install -Dm644 "$startdir/crown-voiced-onnx.conf" \
+    "$pkgdir/usr/lib/systemd/user/crown-voiced.service.d/onnx.conf"
   install -Dm644 "$_workspace"/LICENSE-{MIT,APACHE} -t "$pkgdir/usr/share/licenses/$pkgname"
 }
